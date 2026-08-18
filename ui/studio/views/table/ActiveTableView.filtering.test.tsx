@@ -3134,8 +3134,10 @@ describe("ActiveTableView filtering", () => {
     expect(document.body.textContent).toContain("include column header");
     expect(document.body.textContent).toContain("copy markdown");
     expect(document.body.textContent).toContain("copy csv");
+    expect(document.body.textContent).toContain("copy json");
     expect(document.body.textContent).toContain("save markdown");
     expect(document.body.textContent).toContain("save csv");
+    expect(document.body.textContent).toContain("save json");
 
     const checkedCheckbox = findMenuCheckboxByText("include column header");
 
@@ -3151,6 +3153,89 @@ describe("ActiveTableView filtering", () => {
 
     expect(writeText).toHaveBeenCalledWith(
       "id,email\nuser_1,alice@example.com\nuser_2,bob@example.com",
+    );
+
+    view.cleanup();
+  });
+
+  it("copies json for the current selection with native types, ignoring the header toggle", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText,
+      },
+    });
+
+    useActiveTableQueryMock.mockReturnValue({
+      data: {
+        filteredRowCount: 2,
+        rows: [
+          {
+            __ps_rowid: "row-1",
+            active: true,
+            id: "user_1",
+            metadata: { plan: "pro" },
+          },
+          {
+            __ps_rowid: "row-2",
+            active: false,
+            id: "user_2",
+            metadata: null,
+          },
+        ],
+      },
+      isFetching: false,
+      refetch: vi.fn(),
+    });
+    useSelectionMock.mockReturnValue({
+      deleteSelection: vi.fn(),
+      isSelecting: true,
+      rowSelectionState: {
+        "row-1": true,
+        "row-2": true,
+      },
+      setRowSelectionState: vi.fn(),
+    });
+    gridColumnOrderState = ["id", "active", "metadata"];
+
+    const view = renderView();
+    const copyAsTrigger = findButtonByText("copy as");
+
+    expect(copyAsTrigger).toBeDefined();
+
+    dispatchPointerClick(copyAsTrigger);
+    await flush();
+
+    const includeHeaderButton = findMenuCheckboxByText("include column header");
+
+    expect(includeHeaderButton).not.toBeNull();
+
+    dispatchPointerClick(includeHeaderButton);
+    await flush();
+
+    expect(
+      findMenuCheckboxByText("include column header")?.getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("false");
+
+    const copyJsonButton = findMenuItemByText("copy json");
+
+    expect(copyJsonButton).toBeDefined();
+
+    dispatchPointerClick(copyJsonButton);
+
+    expect(writeText).toHaveBeenCalledWith(
+      JSON.stringify(
+        [
+          { id: "user_1", active: true, metadata: { plan: "pro" } },
+          { id: "user_2", active: false, metadata: null },
+        ],
+        null,
+        2,
+      ),
     );
 
     view.cleanup();
@@ -3240,6 +3325,86 @@ describe("ActiveTableView filtering", () => {
       "| user_1 | alice@example.com | 2026-03-11T00:00:00.000Z |\n| user_2 | bob@example.com | 2026-03-12T00:00:00.000Z |",
     );
     expect(blobArg.type).toBe("text/markdown;charset=utf-8");
+
+    view.cleanup();
+  });
+
+  it("saves json for all selected rows with the application/json mime type", async () => {
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:selection-export-json");
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    useActiveTableQueryMock.mockReturnValue({
+      data: {
+        filteredRowCount: 2,
+        rows: [
+          {
+            __ps_rowid: "row-1",
+            email: "alice@example.com",
+            id: "user_1",
+          },
+          {
+            __ps_rowid: "row-2",
+            email: "bob@example.com",
+            id: "user_2",
+          },
+        ],
+      },
+      isFetching: false,
+      refetch: vi.fn(),
+    });
+    useSelectionMock.mockReturnValue({
+      deleteSelection: vi.fn(),
+      isSelecting: true,
+      rowSelectionState: {
+        "row-1": true,
+        "row-2": true,
+      },
+      setRowSelectionState: vi.fn(),
+    });
+    gridColumnOrderState = ["id", "email"];
+
+    const view = renderView();
+    const copyAsTrigger = findButtonByText("copy as");
+
+    expect(copyAsTrigger).toBeDefined();
+
+    dispatchPointerClick(copyAsTrigger);
+    await flush();
+
+    const saveJsonButton = findMenuItemByText("save json");
+
+    expect(saveJsonButton).toBeDefined();
+
+    dispatchPointerClick(saveJsonButton);
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:selection-export-json");
+
+    const blobArg = createObjectURL.mock.calls[0]?.[0];
+
+    if (!(blobArg instanceof Blob)) {
+      throw new Error("Expected selection export download to use a Blob");
+    }
+
+    expect(await blobArg.text()).toBe(
+      JSON.stringify(
+        [
+          { id: "user_1", email: "alice@example.com" },
+          { id: "user_2", email: "bob@example.com" },
+        ],
+        null,
+        2,
+      ),
+    );
+    expect(blobArg.type).toBe("application/json;charset=utf-8");
 
     view.cleanup();
   });

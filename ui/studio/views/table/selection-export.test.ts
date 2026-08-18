@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  buildCellSelectionExportTable,
-  buildRowSelectionExportTable,
+  buildCellSelectionExportRecords,
+  buildRowSelectionExportRecords,
   buildSelectionExportFilename,
   downloadSelectionExport,
   serializeSelectionExport,
 } from "./selection-export";
 
 describe("selection-export", () => {
-  it("builds cell selection export tables from the selected range", () => {
+  it("builds cell selection export records from the selected range", () => {
     expect(
-      buildCellSelectionExportTable({
+      buildCellSelectionExportRecords({
         columnIds: ["id", "name", "notes"],
         range: {
           rowStart: 0,
@@ -36,16 +36,16 @@ describe("selection-export", () => {
       }),
     ).toEqual({
       columnIds: ["name", "notes"],
-      rows: [
-        ["Acme Labs", "Line 1\nLine 2"],
-        ["Northwind Retail", '{"owner":"ops@northwind.io"}'],
+      records: [
+        { name: "Acme Labs", notes: "Line 1\nLine 2" },
+        { name: "Northwind Retail", notes: { owner: "ops@northwind.io" } },
       ],
     });
   });
 
-  it("builds row selection export tables in current row order", () => {
+  it("builds row selection export records in current row order", () => {
     expect(
-      buildRowSelectionExportTable({
+      buildRowSelectionExportRecords({
         columnIds: ["id", "name"],
         rowSelectionState: {
           "row-1": true,
@@ -59,25 +59,25 @@ describe("selection-export", () => {
       }),
     ).toEqual({
       columnIds: ["id", "name"],
-      rows: [
-        ["org_acme", "Acme Labs"],
-        ["org_globex", "Globex Corp"],
+      records: [
+        { id: "org_acme", name: "Acme Labs" },
+        { id: "org_globex", name: "Globex Corp" },
       ],
     });
   });
 
   it("serializes csv exports with optional headers and escaping", () => {
-    const table = {
+    const records = {
       columnIds: ["id", "notes"],
-      rows: [
-        ["org_acme", 'Value with "quotes"'],
-        ["org_northwind", "Line 1\nLine 2"],
+      records: [
+        { id: "org_acme", notes: 'Value with "quotes"' },
+        { id: "org_northwind", notes: "Line 1\nLine 2" },
       ],
     };
 
     expect(
       serializeSelectionExport({
-        table,
+        records,
         format: "csv",
         includeColumnHeader: true,
       }),
@@ -86,7 +86,7 @@ describe("selection-export", () => {
     );
     expect(
       serializeSelectionExport({
-        table,
+        records,
         format: "csv",
         includeColumnHeader: false,
       }),
@@ -94,14 +94,14 @@ describe("selection-export", () => {
   });
 
   it("serializes markdown exports with optional headers and escaping", () => {
-    const table = {
+    const records = {
       columnIds: ["name", "notes"],
-      rows: [["Acme | Labs", "Line 1\nLine 2"]],
+      records: [{ name: "Acme | Labs", notes: "Line 1\nLine 2" }],
     };
 
     expect(
       serializeSelectionExport({
-        table,
+        records,
         format: "markdown",
         includeColumnHeader: true,
       }),
@@ -110,11 +110,68 @@ describe("selection-export", () => {
     );
     expect(
       serializeSelectionExport({
-        table,
+        records,
         format: "markdown",
         includeColumnHeader: false,
       }),
     ).toBe("| Acme \\| Labs | Line 1<br />Line 2 |");
+  });
+
+  it("serializes json exports as an array of objects, ignoring the header toggle", () => {
+    const records = {
+      columnIds: ["id", "tags", "score"],
+      records: [
+        { id: "org_acme", tags: ["a", "b"], score: 12 },
+        { id: "org_northwind", tags: null, score: undefined },
+      ],
+    };
+
+    const expected = JSON.stringify(
+      [
+        { id: "org_acme", tags: ["a", "b"], score: 12 },
+        { id: "org_northwind", tags: null, score: null },
+      ],
+      null,
+      2,
+    );
+
+    expect(
+      serializeSelectionExport({
+        records,
+        format: "json",
+        includeColumnHeader: true,
+      }),
+    ).toBe(expected);
+    expect(
+      serializeSelectionExport({
+        records,
+        format: "json",
+        includeColumnHeader: false,
+      }),
+    ).toBe(expected);
+  });
+
+  it("serializes bigint values as strings in json exports", () => {
+    expect(
+      serializeSelectionExport({
+        records: {
+          columnIds: ["id"],
+          records: [{ id: 9007199254740993n }],
+        },
+        format: "json",
+        includeColumnHeader: true,
+      }),
+    ).toBe(JSON.stringify([{ id: "9007199254740993" }], null, 2));
+  });
+
+  it("returns an empty string when there are no selected columns", () => {
+    expect(
+      serializeSelectionExport({
+        records: { columnIds: [], records: [] },
+        format: "json",
+        includeColumnHeader: true,
+      }),
+    ).toBe("");
   });
 
   it("builds stable filenames for saved exports", () => {
@@ -132,6 +189,13 @@ describe("selection-export", () => {
         format: "markdown",
       }),
     ).toBe("public-users-selection.md");
+    expect(
+      buildSelectionExportFilename({
+        schema: "public",
+        table: "users",
+        format: "json",
+      }),
+    ).toBe("public-users-selection.json");
   });
 
   it("downloads the serialized export via a temporary object url", async () => {
@@ -163,5 +227,31 @@ describe("selection-export", () => {
     expect(blobArg.type).toBe("text/csv;charset=utf-8");
     expect(click).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:selection-export");
+  });
+
+  it("downloads json exports with the application/json mime type", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue(
+      "blob:selection-export-json",
+    );
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      () => undefined,
+    );
+
+    const createObjectURL = vi.mocked(URL.createObjectURL);
+
+    downloadSelectionExport({
+      content: '[{"id":"org_acme"}]',
+      filename: "public-users-selection.json",
+      format: "json",
+    });
+
+    const blobArg = createObjectURL.mock.calls.at(-1)?.[0];
+
+    if (!(blobArg instanceof Blob)) {
+      throw new Error("Expected selection export download to use a Blob");
+    }
+
+    expect(blobArg.type).toBe("application/json;charset=utf-8");
   });
 });

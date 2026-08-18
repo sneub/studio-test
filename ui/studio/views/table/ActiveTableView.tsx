@@ -114,8 +114,8 @@ import {
   InlineTableFiltersHeaderRow,
 } from "./InlineTableFilters";
 import {
-  buildCellSelectionExportTable,
-  buildRowSelectionExportTable,
+  buildCellSelectionExportRecords,
+  buildRowSelectionExportRecords,
   buildSelectionExportFilename,
   downloadSelectionExport,
   type SelectionExportFormat,
@@ -639,11 +639,11 @@ export function ActiveTableView(_props: ViewProps) {
       }),
     [fallbackSelectionExportColumnIds, gridColumnOrder, gridColumnPinning],
   );
-  const selectionExportTable = useMemo(() => {
+  const selectionExportRecords = useMemo(() => {
     const exportRows = displayRows;
 
     if (cellSelectionRange) {
-      return buildCellSelectionExportTable({
+      return buildCellSelectionExportRecords({
         columnIds: selectionExportColumnIds,
         range: cellSelectionRange,
         rows: exportRows,
@@ -651,7 +651,7 @@ export function ActiveTableView(_props: ViewProps) {
     }
 
     if (selectedRowCount > 0) {
-      return buildRowSelectionExportTable({
+      return buildRowSelectionExportRecords({
         columnIds: selectionExportColumnIds,
         rowSelectionState,
         rows: exportRows,
@@ -914,12 +914,12 @@ export function ActiveTableView(_props: ViewProps) {
   function buildSerializedSelectionExport(
     format: SelectionExportFormat,
   ): string {
-    if (!selectionExportTable) {
+    if (!selectionExportRecords) {
       return "";
     }
 
     return serializeSelectionExport({
-      table: selectionExportTable,
+      records: selectionExportRecords,
       format,
       includeColumnHeader: includeSelectionExportHeader,
     });
@@ -1691,12 +1691,20 @@ export function ActiveTableView(_props: ViewProps) {
                     label: "copy csv",
                   },
                   {
+                    action: () => handleCopySelectionExport("json"),
+                    label: "copy json",
+                  },
+                  {
                     action: () => handleSaveSelectionExport("markdown"),
                     label: "save markdown",
                   },
                   {
                     action: () => handleSaveSelectionExport("csv"),
                     label: "save csv",
+                  },
+                  {
+                    action: () => handleSaveSelectionExport("json"),
+                    label: "save json",
                   },
                 ].map((item) => (
                   <DropdownMenuItem
