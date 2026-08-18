@@ -2,21 +2,20 @@ import type { RowSelectionState } from "@tanstack/react-table";
 
 import type { GridSelectionRange } from "../../grid/cell-selection";
 
-export type SelectionExportFormat = "csv" | "markdown";
+export type SelectionExportFormat = "csv" | "markdown" | "json";
 
-export interface SelectionExportTable {
+export interface SelectionExportRecords {
   columnIds: string[];
-  rows: string[][];
+  records: Record<string, unknown>[];
 }
 
-export function buildCellSelectionExportTable(args: {
+export function buildCellSelectionExportRecords(args: {
   range: GridSelectionRange;
   rows: Record<string, unknown>[];
   columnIds: string[];
-}): SelectionExportTable {
+}): SelectionExportRecords {
   const { columnIds, range, rows } = args;
   const selectedColumnIds: string[] = [];
-  const selectedRows: string[][] = [];
 
   for (
     let columnIndex = range.columnStart;
@@ -35,9 +34,11 @@ export function buildCellSelectionExportTable(args: {
   if (selectedColumnIds.length === 0) {
     return {
       columnIds: [],
-      rows: [],
+      records: [],
     };
   }
+
+  const records: Record<string, unknown>[] = [];
 
   for (let rowIndex = range.rowStart; rowIndex <= range.rowEnd; rowIndex++) {
     const row = rows[rowIndex];
@@ -46,59 +47,72 @@ export function buildCellSelectionExportTable(args: {
       continue;
     }
 
-    selectedRows.push(
-      selectedColumnIds.map((columnId) =>
-        stringifySelectionExportValue(row[columnId]),
-      ),
-    );
+    records.push(pickSelectionExportRecord(row, selectedColumnIds));
   }
 
   return {
     columnIds: selectedColumnIds,
-    rows: selectedRows,
+    records,
   };
 }
 
-export function buildRowSelectionExportTable(args: {
+export function buildRowSelectionExportRecords(args: {
   rows: Record<string, unknown>[];
   rowSelectionState: RowSelectionState;
   columnIds: string[];
-}): SelectionExportTable {
+}): SelectionExportRecords {
   const { columnIds, rowSelectionState, rows } = args;
 
   if (columnIds.length === 0) {
     return {
       columnIds: [],
-      rows: [],
+      records: [],
     };
   }
 
-  const selectedRows = rows
+  const records = rows
     .filter((row) => {
       const rowId = row.__ps_rowid;
 
       return typeof rowId === "string" && rowSelectionState[rowId] === true;
     })
-    .map((row) =>
-      columnIds.map((columnId) => stringifySelectionExportValue(row[columnId])),
-    );
+    .map((row) => pickSelectionExportRecord(row, columnIds));
 
   return {
     columnIds: [...columnIds],
-    rows: selectedRows,
+    records,
   };
 }
 
+function pickSelectionExportRecord(
+  row: Record<string, unknown>,
+  columnIds: string[],
+): Record<string, unknown> {
+  const record: Record<string, unknown> = {};
+
+  for (const columnId of columnIds) {
+    record[columnId] = row[columnId];
+  }
+
+  return record;
+}
+
 export function serializeSelectionExport(args: {
-  table: SelectionExportTable;
+  records: SelectionExportRecords;
   format: SelectionExportFormat;
   includeColumnHeader: boolean;
 }): string {
-  const { format, includeColumnHeader, table } = args;
+  const { format, includeColumnHeader, records } = args;
 
-  if (table.columnIds.length === 0) {
+  if (records.columnIds.length === 0) {
     return "";
   }
+
+  if (format === "json") {
+    return serializeSelectionExportJson({ records });
+  }
+
+  const table = toSelectionExportStringTable(records);
 
   if (format === "csv") {
     return serializeSelectionExportCsv({ includeColumnHeader, table });
@@ -112,7 +126,8 @@ export function buildSelectionExportFilename(args: {
   table: string;
   format: SelectionExportFormat;
 }): string {
-  const extension = args.format === "csv" ? "csv" : "md";
+  const extension =
+    args.format === "csv" ? "csv" : args.format === "json" ? "json" : "md";
 
   return `${args.schema}-${args.table}-selection.${extension}`;
 }
@@ -125,10 +140,7 @@ export function downloadSelectionExport(args: {
   const { content, filename, format } = args;
 
   const blob = new Blob([content], {
-    type:
-      format === "csv"
-        ? "text/csv;charset=utf-8"
-        : "text/markdown;charset=utf-8",
+    type: getSelectionExportMimeType(format),
   });
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -143,8 +155,38 @@ export function downloadSelectionExport(args: {
   URL.revokeObjectURL(objectUrl);
 }
 
+function getSelectionExportMimeType(format: SelectionExportFormat): string {
+  if (format === "csv") {
+    return "text/csv;charset=utf-8";
+  }
+
+  if (format === "json") {
+    return "application/json;charset=utf-8";
+  }
+
+  return "text/markdown;charset=utf-8";
+}
+
+interface SelectionExportStringTable {
+  columnIds: string[];
+  rows: string[][];
+}
+
+function toSelectionExportStringTable(
+  records: SelectionExportRecords,
+): SelectionExportStringTable {
+  return {
+    columnIds: records.columnIds,
+    rows: records.records.map((record) =>
+      records.columnIds.map((columnId) =>
+        stringifySelectionExportValue(record[columnId]),
+      ),
+    ),
+  };
+}
+
 function serializeSelectionExportCsv(args: {
-  table: SelectionExportTable;
+  table: SelectionExportStringTable;
   includeColumnHeader: boolean;
 }): string {
   const { includeColumnHeader, table } = args;
@@ -174,7 +216,7 @@ function escapeCsvValue(value: string): string {
 }
 
 function serializeSelectionExportMarkdown(args: {
-  table: SelectionExportTable;
+  table: SelectionExportStringTable;
   includeColumnHeader: boolean;
 }): string {
   const { includeColumnHeader, table } = args;
@@ -203,6 +245,38 @@ function escapeMarkdownValue(value: string): string {
     .replaceAll("\r\n", "<br />")
     .replaceAll("\n", "<br />")
     .replaceAll("\r", "<br />");
+}
+
+function serializeSelectionExportJson(args: {
+  records: SelectionExportRecords;
+}): string {
+  const { records } = args;
+
+  const jsonRows = records.records.map((record) => {
+    const jsonRecord: Record<string, unknown> = {};
+
+    for (const columnId of records.columnIds) {
+      jsonRecord[columnId] = normalizeSelectionExportJsonValue(
+        record[columnId],
+      );
+    }
+
+    return jsonRecord;
+  });
+
+  return JSON.stringify(jsonRows, null, 2);
+}
+
+function normalizeSelectionExportJsonValue(value: unknown): unknown {
+  if (value === undefined) {
+    return null;
+  }
+
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+
+  return value;
 }
 
 function stringifySelectionExportValue(value: unknown): string {

@@ -293,8 +293,9 @@ Paste operations map matrix values into selected writable cells, enabling spread
 
 ## Selection Export Formats
 
-When rows or cell ranges are selected, the table toolbar adds a compact `copy as` menu for exporting the current selection as Markdown or CSV.
+When rows or cell ranges are selected, the table toolbar adds a compact `copy as` menu for exporting the current selection as Markdown, CSV, or JSON.
 Exports can copy directly to the clipboard or save to disk, include column headers by default, and reuse the current grid column order and pinned-column layout so the exported shape matches what users are working with.
+JSON export serializes the selection as a pretty-printed array of objects keyed by column name, preserving each value's native type (numbers, booleans, nested objects/arrays) rather than flattening everything to strings the way CSV and Markdown do — this is what makes it a good fit for pasting into code, API bodies, or fixtures. Because JSON is already self-describing, the `include column header` toggle has no effect on JSON output.
 
 ## Typed Cell Editing
 
