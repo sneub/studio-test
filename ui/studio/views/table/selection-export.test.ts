@@ -229,16 +229,15 @@ describe("selection-export", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:selection-export");
   });
 
-  it("downloads json exports with the application/json mime type", async () => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue(
-      "blob:selection-export-json",
-    );
+  it("downloads json exports with the application/json mime type", () => {
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:selection-export-json");
+
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
       () => undefined,
     );
-
-    const createObjectURL = vi.mocked(URL.createObjectURL);
 
     downloadSelectionExport({
       content: '[{"id":"org_acme"}]',

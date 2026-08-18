@@ -3158,7 +3158,7 @@ describe("ActiveTableView filtering", () => {
     view.cleanup();
   });
 
-  it("copies json for the current selection with native types, ignoring the header toggle", async () => {
+  it("copies json for the current selection, preserving null values and ignoring the header toggle", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
 
     Object.defineProperty(navigator, "clipboard", {
@@ -3174,15 +3174,15 @@ describe("ActiveTableView filtering", () => {
         rows: [
           {
             __ps_rowid: "row-1",
-            active: true,
+            created_at: "2026-03-11T00:00:00.000Z",
+            email: "alice@example.com",
             id: "user_1",
-            metadata: { plan: "pro" },
           },
           {
             __ps_rowid: "row-2",
-            active: false,
+            created_at: "2026-03-12T00:00:00.000Z",
+            email: null,
             id: "user_2",
-            metadata: null,
           },
         ],
       },
@@ -3198,7 +3198,7 @@ describe("ActiveTableView filtering", () => {
       },
       setRowSelectionState: vi.fn(),
     });
-    gridColumnOrderState = ["id", "active", "metadata"];
+    gridColumnOrderState = ["id", "email", "created_at"];
 
     const view = renderView();
     const copyAsTrigger = findButtonByText("copy as");
@@ -3230,8 +3230,12 @@ describe("ActiveTableView filtering", () => {
     expect(writeText).toHaveBeenCalledWith(
       JSON.stringify(
         [
-          { id: "user_1", active: true, metadata: { plan: "pro" } },
-          { id: "user_2", active: false, metadata: null },
+          {
+            id: "user_1",
+            email: "alice@example.com",
+            created_at: "2026-03-11T00:00:00.000Z",
+          },
+          { id: "user_2", email: null, created_at: "2026-03-12T00:00:00.000Z" },
         ],
         null,
         2,
@@ -3346,11 +3350,13 @@ describe("ActiveTableView filtering", () => {
         rows: [
           {
             __ps_rowid: "row-1",
+            created_at: "2026-03-11T00:00:00.000Z",
             email: "alice@example.com",
             id: "user_1",
           },
           {
             __ps_rowid: "row-2",
+            created_at: "2026-03-12T00:00:00.000Z",
             email: "bob@example.com",
             id: "user_2",
           },
@@ -3368,7 +3374,7 @@ describe("ActiveTableView filtering", () => {
       },
       setRowSelectionState: vi.fn(),
     });
-    gridColumnOrderState = ["id", "email"];
+    gridColumnOrderState = ["id", "email", "created_at"];
 
     const view = renderView();
     const copyAsTrigger = findButtonByText("copy as");
@@ -3397,8 +3403,16 @@ describe("ActiveTableView filtering", () => {
     expect(await blobArg.text()).toBe(
       JSON.stringify(
         [
-          { id: "user_1", email: "alice@example.com" },
-          { id: "user_2", email: "bob@example.com" },
+          {
+            id: "user_1",
+            email: "alice@example.com",
+            created_at: "2026-03-11T00:00:00.000Z",
+          },
+          {
+            id: "user_2",
+            email: "bob@example.com",
+            created_at: "2026-03-12T00:00:00.000Z",
+          },
         ],
         null,
         2,
