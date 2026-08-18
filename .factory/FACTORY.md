@@ -53,6 +53,11 @@ Notes on the test suite:
 - A couple of heavyweight suites are excluded from the default aggregate; run them only
   when a change touches them directly (`STUDIO_INCLUDE_HEAVY_LOCAL_TESTS=1`).
 - `pnpm check:exports` must run after `pnpm build` — it validates the built export map.
+- **Your run is one-shot: the job ends the moment you end your turn.** There is no
+  watcher, notification, or later wake-up inside a run — never end a turn waiting on a
+  background process. Run gates and long test suites synchronously and wait for them to
+  finish. Commit and push BEFORE kicking off a long suite, so a timeout or crash loses
+  nothing — unpushed work dies with the job.
 
 ## Project pointers
 
